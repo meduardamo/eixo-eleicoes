@@ -387,7 +387,20 @@ def _resolver_uf_noticia(uf: str, manchete_raw: str, manchete_norm: str, candida
     return uf
 
 
-def noticias(planilha) -> list:
+def _chave_manchete(manchete: str) -> str:
+    return re.sub(r"\W+", "", sem_acento(manchete))[:90]
+
+
+def _data(texto: str):
+    try:
+        return datetime.strptime((texto or "")[:10], "%d/%m/%Y")
+    except ValueError:
+        return None
+
+
+def noticias(planilha) -> tuple:
+    """Notícias de transição e a data mais antiga da aba da raspagem (None se
+    a aba estiver vazia)."""
     aba = planilha.worksheet("noticias")
     cab = aba.row_values(1)
     quero = ["titulo", "fonte", "data", "link", "link_real", "uf", "tipo",
@@ -396,12 +409,13 @@ def noticias(planilha) -> list:
     letras = {c: gspread.utils.rowcol_to_a1(1, i + 1).rstrip("1") for c, i in idx.items()}
     blocos = aba.batch_get([f"{letras[c]}2:{letras[c]}" for c in idx])
     colunas = dict(zip(idx, blocos))
-    total = max(len(b) for b in blocos)
+    total = max((len(b) for b in blocos), default=0)
 
     def v(c, i):
         b = colunas.get(c) or []
         return limpo(b[i][0]) if i < len(b) and b[i] else ""
 
+    datas = [d for d in (_data(v("data", i)) for i in range(total)) if d]
     vistas, saida = set(), []
     for i in range(total):
         if "transição" not in (v("tipo", i), v("alerta_tema", i)):
@@ -409,7 +423,7 @@ def noticias(planilha) -> list:
         titulo = v("titulo", i)
         manchete, _, veiculo = titulo.rpartition(" - ")
         manchete, veiculo = (manchete, veiculo) if manchete else (titulo, v("fonte", i))
-        chave = re.sub(r"\W+", "", sem_acento(manchete))[:90]
+        chave = _chave_manchete(manchete)
         if not chave or chave in vistas:
             continue
         vistas.add(chave)
@@ -418,12 +432,39 @@ def noticias(planilha) -> list:
         saida.append([v("data", i)[:10], uf, "Gov. Federal" if uf == "BR" else "Subnacional",
                       candidato, manchete, veiculo, v("link_real", i) or v("link", i)])
 
-    def quando(l):
-        try:
-            return datetime.strptime(l[0], "%d/%m/%Y")
-        except ValueError:
-            return datetime.min
-    return sorted(saida, key=quando, reverse=True)
+    return _por_data(saida), min(datas, default=None)
+
+
+def _por_data(linhas: list) -> list:
+    return sorted(linhas, key=lambda l: _data(l[0]) or datetime.min, reverse=True)
+
+
+def juntar_com_gravadas(novas: list, gravadas: list, corte) -> list:
+    """Mantém as notícias já gravadas na planilha de transição que a raspagem
+    não guarda mais.
+
+    A aba da raspagem é limpa de tempos em tempos para não travar por tamanho, e
+    a limpeza não pode esvaziar o painel. Fica o que vai até o dia mais
+    antigo da raspagem (tudo, se ela estiver vazia). Depois dele vale só a
+    raspagem, para a notícia reclassificada lá continuar saindo daqui.
+    """
+    vistas = {_chave_manchete(l[4]) for l in novas}
+    saida = list(novas)
+    for l in gravadas:
+        l = (l + [""] * 7)[:7]
+        d, chave = _data(l[0]), _chave_manchete(l[4])
+        if not d or not chave or chave in vistas or (corte and d > corte):
+            continue
+        vistas.add(chave)
+        saida.append(l)
+    return _por_data(saida)
+
+
+def noticias_gravadas(planilha) -> list:
+    try:
+        return planilha.worksheet(ABA_NOTICIAS).get_all_values()[1:]
+    except gspread.WorksheetNotFound:
+        return []
 
 
 # ─── Gravação ────────────────────────────────────────────────────────────────
@@ -472,13 +513,16 @@ def main():
     gc = _gc()
     nomes = nomes_da_transicao(gc.open_by_key(_id("SPREADSHEET_ID_MON_EQUIPES")))
     secret = secretariado(gc.open_by_key(_id("SPREADSHEET_ID_MON_SECRETARIOS")))
-    notas = noticias(gc.open_by_key(_id("SPREADSHEET_ID_TSE")))
+    notas, corte = noticias(gc.open_by_key(_id("SPREADSHEET_ID_TSE")))
+    destino = gc.open_by_key(_id("SPREADSHEET_ID_TRANSICAO"))
+    da_raspagem = len(notas)
+    notas = juntar_com_gravadas(notas, noticias_gravadas(destino), corte)
+    print(f"notícias da raspagem: {da_raspagem}; mantidas da planilha: {len(notas) - da_raspagem}")
     print(f"nomes da transição: {len(nomes)}; secretariado: {len(secret)}; notícias: {len(notas)}")
     if SECO:
         for l in nomes[:3] + secret[:3] + notas[:3]:
             print("  ", l)
         return
-    destino = gc.open_by_key(_id("SPREADSHEET_ID_TRANSICAO"))
     gravar(destino, ABA_NOMES,
            ["UF", "Governador eleito", "Nome", "Temática", "Governo", "Tipo", "Situação",
             "Ato ou fonte", "Link"], nomes, [50, 150, 210, 200, 120, 150, 120, 320, 220])
