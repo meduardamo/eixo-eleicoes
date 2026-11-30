@@ -9,7 +9,7 @@ Parlamentares, uma linha por senador, em três blocos:
 Regras (as mesmas da aba Metodologia):
 - Governismo: votações nominais do plenário desde fev/2023 em que a liderança do Governo orientou Sim ou Não, fora as
   consensuais (mais de 90% dos votos iguais); votos iguais à orientação sobre votos dados (Sim, Não, abstenção e
-  obstrução), ausência não conta. Base a partir de 85%, Oposição até 65%, Independente entre os dois (percentual
+  obstrução), ausência não conta. Base a partir de 90%, Oposição até 65%, Independente entre os dois (percentual
   arredondado). Menos de 20 votações (ministro no período, por exemplo) fica sem posição. Mesma regra da Câmara.
 - Relevância (1 a 5, desde 25/11/2026; ver a docstring de relevancia): cargo mais alto exercido em 2019 ou depois.
   Lideranças pela API do Senado (composicao/lideranca), vigentes na data da rodada; o histórico de liderança desde
@@ -347,7 +347,7 @@ def main():
             posicao, gov = "Poucas votações no período", f"{n} votações"
         else:
             pct = round(100 * com_gov[k] / n)
-            posicao = "Base" if pct >= 85 else "Oposição" if pct <= 65 else "Independente"
+            posicao = "Base" if pct >= 90 else "Oposição" if pct <= 65 else "Independente"
             gov = f"{pct}% ({n} votações)"
         prox = {t: proximidade(g[g.Tema == t].iloc[0]) for t in TEMAS}
         for t in TEMAS:
