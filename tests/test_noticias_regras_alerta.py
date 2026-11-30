@@ -1,7 +1,7 @@
 import unittest
 from outros.noticias_eleicoes_scraper import (ALERTA_TEMAS, ROTULO_TEMA, TEMAS_FATO,
                                               aplicar_regra_alerta, chave_alerta,
-                                              normalize_tema)
+                                              normalize_tema, normalize_tipo, tipo_stf)
 
 
 class TestRegrasAlertaNoticias(unittest.TestCase):
@@ -167,6 +167,18 @@ class TestRegrasAlertaNoticias(unittest.TestCase):
         res = aplicar_regra_alerta(dados, texto=texto, titulo="Flávio e Lula retornam a Minas para disputar votos decisivos do 2º turno")
         self.assertEqual(res["alerta"], "sim")
         self.assertEqual(res["alerta_tema"], "visita-presidencial")
+
+    def test_tipo_stf(self):
+        """Manchete do STF sai de 'outro'; a vaga na Corte não é transição de governo."""
+        self.assertEqual(normalize_tipo("STF"), "stf")
+        self.assertEqual(tipo_stf("outro", "STF estuda reajuste de salário para ministros - Estado de Minas"), "stf")
+        self.assertEqual(tipo_stf("outro", "Supremo força 17 municípios a se adequarem à Lei do Piso - Correio"), "stf")
+        self.assertEqual(tipo_stf("transição", "Lula deve definir nome para o STF antes de viagem - Repórter"), "stf")
+        self.assertEqual(tipo_stf("articulação-política", "Lula descarta Pacheco para o STF - Folha BV"), "articulação-política")
+        self.assertEqual(tipo_stf("outro", "Juízes pedem reajuste - stf noticias"), "outro")
+        self.assertEqual(tipo_stf("outro", "Presidente do Supremo Tribunal Militar toma posse - G1"), "outro")
+        # o tipo não é tema de alerta
+        self.assertEqual(normalize_tema("stf"), "")
 
 
 if __name__ == "__main__":

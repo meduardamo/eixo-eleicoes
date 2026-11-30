@@ -314,6 +314,21 @@ BUSCAS_TRANSICAO_FEDERAL = [
     '(nomeado OR nomeada OR deixa OR exonerado OR exonerada OR assume) -site:gov.br',
 ]
 
+# STF (30/11/2026): até aqui a notícia da Corte só entrava de carona nas outras
+# buscas (59 de 1.789 linhas da aba, metade em "outro"). Três buscas nacionais, da
+# vaga, dos julgamentos e dos ministros, testadas inteiras no limite de termos. O
+# when:2d troca a ordem por relevância do Google, que nos 20 primeiros trazia
+# metade de notícia velha, por só o que cabe na janela.
+BUSCAS_STF = [
+    '(STF OR "Supremo Tribunal Federal") (vaga OR indicação OR indicado OR indicada '
+    'OR cotado OR cotada OR sabatina OR "novo ministro" OR "nova ministra") when:2d',
+    'STF (julgamento OR julga OR plenário OR decide OR decisão OR liminar OR súmula '
+    'OR "pedido de vista" OR inconstitucional OR pauta OR suspende) when:2d',
+    '(ministro OR ministra OR presidente) (STF OR Supremo) (Fachin OR Moraes OR Gilmar '
+    'OR Dino OR Zanin OR Toffoli OR Fux OR Mendonça OR "Nunes Marques" '
+    'OR "Cármen Lúcia") when:2d',
+]
+
 # Pauta local que já virou ativo da disputa em um estado e não sai por termo
 # genérico. Uma busca a mais por UF listada; para acrescentar outra, é só somar
 # a chave da UF com os termos entre parênteses.
@@ -344,6 +359,7 @@ def gerar_buscas(cargos=('presidente', 'governador', 'senador')):
     buscas += [f"{UF_NOME[uf]} {TERMOS_VISITA}" for uf in UFS]
     buscas += [f"{UF_NOME[uf]} {TERMOS_TRANSICAO}" for uf in UFS]
     buscas += BUSCAS_TRANSICAO_FEDERAL
+    buscas += BUSCAS_STF
     buscas += [f"eleições 2026 {UF_NOME[uf]} {pauta}"
                for uf, pauta in PAUTAS_UF.items()]
     return buscas
@@ -480,8 +496,9 @@ def normalize_partido(raw) -> str:
 TIPOS = ("agenda", "pesquisa", "aliança", "apoio", "crítica-educação",
          "proposta-educação", "visita-presidencial", "justiça-eleitoral",
          "justiça-investigações", "articulação-política", "governo-economia",
-         "transição", "outro")
+         "transição", "stf", "outro")
 _TIPO_ALIAS = {
+    "supremo": "stf", "supremo tribunal federal": "stf",
     "alianca": "aliança", "aliancas": "aliança", "alianças": "aliança",
     "coligacao": "aliança", "coligação": "aliança", "federacao": "aliança",
     "federação": "aliança",
@@ -524,6 +541,30 @@ _TIPO_ALIAS = {
     "agendas": "agenda", "agenda de campanha": "agenda",
     "pesquisas": "pesquisa", "pesquisa eleitoral": "pesquisa",
 }
+
+
+# Manchete que cita a Corte pelo nome. Só o título conta: no corpo, o STF aparece
+# em metade da cobertura política. "Supremo" sozinho precisa do artigo para não
+# casar com Supremo Tribunal Militar nem com nome próprio.
+_RE_TITULO_STF = re.compile(
+    r"\bstf\b|\bsupremo tribunal federal\b"
+    r"|\b(?:o|ao|do|no|pelo)\s+supremo\b(?!\s+tribunal\s+(?:militar|eleitoral))"
+    r"|^supremo\s+(?!tribunal\s+(?:militar|eleitoral))")
+
+
+def tipo_stf(tipo, titulo) -> str:
+    """'outro' com o STF na manchete vira 'stf'; transição para vaga na Corte também.
+
+    Rede para quando o modelo não usa o tipo. O nome do veículo no fim do título
+    ("stf noticias") não conta."""
+    t = _sem_acento(_titulo_sem_veiculo(titulo)).lower()
+    if not _RE_TITULO_STF.search(t):
+        return tipo
+    if tipo == "outro":
+        return "stf"
+    if tipo == "transição" and re.search(r"\b(?:vaga|indica\w*|cotad[oa]s?|nome)\b", t):
+        return "stf"
+    return tipo
 
 
 def normalize_tipo(raw) -> str:
@@ -1055,7 +1096,7 @@ def classificar_com_gemini(titulo, trecho="", uf_dica=""):
         '  "status": "confirmado | pré-candidato | em disputa | renúncia | desistência | pesquisa | cobertura geral | não relacionado | indefinido",\n'
         '  "convencao": true ou false — true SOMENTE se a notícia trata diretamente de uma convenção partidária '
         "(data, realização, resultado ou decisão tomada em convenção). Independente do status da candidatura.\n"
-        '  "tipo": "agenda | pesquisa | aliança | apoio | crítica-educação | proposta-educação | visita-presidencial | justiça-eleitoral | justiça-investigações | articulação-política | governo-economia | transição | outro",\n'
+        '  "tipo": "agenda | pesquisa | aliança | apoio | crítica-educação | proposta-educação | visita-presidencial | justiça-eleitoral | justiça-investigações | articulação-política | governo-economia | transição | stf | outro",\n'
         '  "instituto": "Nome do instituto de pesquisa, se a notícia trata de pesquisa de opinião '
         "(ex: Datafolha, Quaest, Ipec, AtlasIntel). null se não for pesquisa ou se o instituto não for citado\",\n"
         '  "abrangencia": "Só quando a notícia trata de pesquisa de opinião: \'nacional\' se a pesquisa ouviu o '
@@ -1115,12 +1156,12 @@ def classificar_com_gemini(titulo, trecho="", uf_dica=""):
         "  - Os três tipos abaixo são acontecimento que não é campanha e que a notícia liga a um "
         "candidato, eleito, partido ou governo da eleição de 2026. Escolha pelo assunto:\n"
         "  - tipo='justiça-investigações': operação policial, inquérito, denúncia, prisão, "
-        "condenação, decisão ou julgamento do STF, do STJ, da Justiça comum, do Ministério Público "
-        "ou de tribunal de contas, fora da Justiça Eleitoral. Indicação para vaga em tribunal é "
-        "'articulação-política'\n"
+        "condenação, decisão ou julgamento do STJ, da Justiça comum, do Ministério Público "
+        "ou de tribunal de contas, fora da Justiça Eleitoral. Decisão do STF é 'stf'. Indicação "
+        "para vaga em outro tribunal é 'articulação-política'\n"
         "  - tipo='articulação-política': movimento de partido, bancada, base ou oposição, "
         "negociação e encontro entre políticos, disputa por presidência de casa legislativa, "
-        "indicação para tribunal, indefinição sobre disputar ou não, declaração ou bate-boca entre "
+        "indicação para tribunal que não seja o STF, indefinição sobre disputar ou não, declaração ou bate-boca entre "
         "políticos, doença ou morte de político\n"
         "  - tipo='governo-economia': medida, proposta ou ato de governo (federal, estadual ou "
         "municipal), contas públicas, dívida, orçamento, obra, serviço público, estatal, economia "
@@ -1137,6 +1178,15 @@ def classificar_com_gemini(titulo, trecho="", uf_dica=""):
         "convidado ou cotado para ministério, reforma ministerial, criação, fusão ou "
         "extinção de ministério; nesse caso uf é null. O tipo vale para todas as pastas; o "
         "alerta_tema 'transição' é mais estrito (ver abaixo)\n"
+        "  - tipo='stf': o STF ou um ministro dele é o centro da manchete, com ou sem ligação com a "
+        "eleição: vaga, cotado, indicação e sabatina no Senado, pauta e julgamento do plenário ou das "
+        "turmas, decisão, liminar, súmula ou pedido de vista, presidência e funcionamento da Corte, "
+        "declaração ou conduta de ministro, atrito com Congresso ou governo. Prefira 'stf' a "
+        "'justiça-investigações', 'articulação-política', 'governo-economia' e 'transição'. uf é "
+        "null, salvo se a decisão trata de um estado específico. Se a Corte só é citada de "
+        "passagem, use o tipo do assunto principal. STF não é TSE, TRE nem STJ. O tipo 'stf' não "
+        "existe em alerta_tema: lá a notícia segue a régua de antes, com decisão ou julgamento em "
+        "'justiça-investigações', indicação para a vaga em 'articulação-política' e o resto em 'nenhum'\n"
         "  - tipo='outro': não se encaixa em nenhum dos anteriores\n"
         "- confianca='alto': candidato, cargo e UF estão todos explícitos no texto\n"
         "- confianca='médio': algum campo foi inferido com boa certeza pelo contexto\n"
@@ -1258,7 +1308,10 @@ def classificar_com_gemini(titulo, trecho="", uf_dica=""):
     # antes da regra de alerta, que usa a UF para escolher a trava estadual ou a
     # federal. Transição com título federal fica sem UF.
     dados["titulo"] = titulo
-    if not dados.get("uf") and uf_dica and not _e_transicao_federal(dados):
+    # STF também não herda a UF do site que publicou: o fato é nacional.
+    dados["tipo"] = tipo_stf(dados["tipo"], titulo)
+    if (not dados.get("uf") and uf_dica and dados["tipo"] != "stf"
+            and not _e_transicao_federal(dados)):
         dados["uf"] = uf_dica
     return aplicar_regra_alerta(dados, contexto, titulo=titulo)
 
