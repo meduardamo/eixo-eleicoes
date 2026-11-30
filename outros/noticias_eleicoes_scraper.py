@@ -478,7 +478,8 @@ def normalize_partido(raw) -> str:
 # para o filtro do painel não virar uma lista de quase-duplicatas (foi o que
 # aconteceu com o campo partido).
 TIPOS = ("agenda", "pesquisa", "aliança", "apoio", "crítica-educação",
-         "proposta-educação", "visita-presidencial", "impugnação", "fato-eleitoral",
+         "proposta-educação", "visita-presidencial", "justiça-eleitoral",
+         "justiça-investigações", "articulação-política", "governo-economia",
          "transição", "outro")
 _TIPO_ALIAS = {
     "alianca": "aliança", "aliancas": "aliança", "alianças": "aliança",
@@ -501,11 +502,23 @@ _TIPO_ALIAS = {
     "visita": "visita-presidencial", "visita presidencial": "visita-presidencial",
     "visita-presidenciavel": "visita-presidencial",
     "visita de presidenciável": "visita-presidencial",
-    "impugnacao": "impugnação", "impugnações": "impugnação",
-    "impugnacoes": "impugnação", "impugnação de candidatura": "impugnação",
-    "registro de candidatura": "impugnação",
-    "fato eleitoral": "fato-eleitoral", "impacto eleitoral": "fato-eleitoral",
-    "fato com impacto eleitoral": "fato-eleitoral",
+    "impugnacao": "justiça-eleitoral", "impugnação": "justiça-eleitoral",
+    "impugnações": "justiça-eleitoral", "impugnacoes": "justiça-eleitoral",
+    "impugnação de candidatura": "justiça-eleitoral",
+    "justica-eleitoral": "justiça-eleitoral", "justiça eleitoral": "justiça-eleitoral",
+    "justica eleitoral": "justiça-eleitoral",
+    "justica-investigacoes": "justiça-investigações", "justiça": "justiça-investigações",
+    "justiça e investigações": "justiça-investigações",
+    "justiça-investigação": "justiça-investigações",
+    "articulacao-politica": "articulação-política", "articulação": "articulação-política",
+    "partidos e articulação política": "articulação-política",
+    "governo e economia": "governo-economia", "governo": "governo-economia",
+    "economia": "governo-economia",
+    # nomes até 30/11/2026, quando o fato eleitoral foi dividido por assunto
+    "fato-eleitoral": "articulação-política", "fato eleitoral": "articulação-política",
+    "impacto eleitoral": "articulação-política",
+    "fato com impacto eleitoral": "articulação-política",
+    "registro de candidatura": "justiça-eleitoral",
     "transicao": "transição", "transição de governo": "transição",
     "transicao de governo": "transição", "secretariado": "transição",
     "agendas": "agenda", "agenda de campanha": "agenda",
@@ -568,8 +581,13 @@ def normalize_status(raw) -> str:
 # fechou com o Fe (01/09) para o que a busca diária tem que cobrir. "Executivo" aqui é só governador ou presidente: pesquisa
 # ou apoio para Senado e Câmara não vira alerta, mesmo sendo notícia relevante.
 ALERTA_TEMAS = ("pesquisa-executivo", "apoio", "rompimento", "educação",
-                "visita-presidencial", "impugnação", "fato-eleitoral",
-                "transição")
+                "visita-presidencial", "justiça-eleitoral", "justiça-investigações",
+                "articulação-política", "governo-economia", "transição")
+# O que até 30/11/2026 era um tema só, "fato-eleitoral", e respondia por 59% dos
+# alertas de novembro. A régua de quem vira alerta é a mesma para os três e a
+# chave de deduplicação segue única (chave_alerta): o mesmo fato classificado em
+# assuntos diferentes por dois veículos continua sendo um alerta só.
+TEMAS_FATO = ("justiça-investigações", "articulação-política", "governo-economia")
 _TEMA_ALIAS = {
     "pesquisa": "pesquisa-executivo", "pesquisa executivo": "pesquisa-executivo",
     "pesquisa-eleitoral": "pesquisa-executivo", "pesquisa eleitoral": "pesquisa-executivo",
@@ -582,11 +600,23 @@ _TEMA_ALIAS = {
     "visita": "visita-presidencial", "visita presidencial": "visita-presidencial",
     "visita-presidenciavel": "visita-presidencial",
     "visita de presidenciável": "visita-presidencial",
-    "impugnacao": "impugnação", "impugnações": "impugnação",
-    "impugnacoes": "impugnação", "impugnação de candidatura": "impugnação",
-    "fato eleitoral": "fato-eleitoral", "impacto eleitoral": "fato-eleitoral",
-    "fato com impacto eleitoral": "fato-eleitoral",
-    "acontecimento": "fato-eleitoral",
+    "impugnacao": "justiça-eleitoral", "impugnação": "justiça-eleitoral",
+    "impugnações": "justiça-eleitoral", "impugnacoes": "justiça-eleitoral",
+    "impugnação de candidatura": "justiça-eleitoral",
+    "justica-eleitoral": "justiça-eleitoral", "justiça eleitoral": "justiça-eleitoral",
+    "justica eleitoral": "justiça-eleitoral",
+    "justica-investigacoes": "justiça-investigações", "justiça": "justiça-investigações",
+    "justiça e investigações": "justiça-investigações",
+    "justiça-investigação": "justiça-investigações",
+    "articulacao-politica": "articulação-política", "articulação": "articulação-política",
+    "partidos e articulação política": "articulação-política",
+    "governo e economia": "governo-economia", "governo": "governo-economia",
+    "economia": "governo-economia",
+    # nomes até 30/11/2026, quando o fato eleitoral foi dividido por assunto
+    "fato-eleitoral": "articulação-política", "fato eleitoral": "articulação-política",
+    "impacto eleitoral": "articulação-política",
+    "fato com impacto eleitoral": "articulação-política",
+    "acontecimento": "articulação-política",
     "transicao": "transição", "transição de governo": "transição",
     "transicao de governo": "transição", "transição-educação": "transição",
     "transição-saúde": "transição", "secretariado": "transição",
@@ -608,7 +638,7 @@ TEMAS_EDUCACAO = ("educação",)
 #
 # Transição entra pela mesma razão: quem está na notícia é o secretário que
 # entra ou sai, e o cargo dele vem como "outro".
-TEMAS_LIVRES_DE_CARGO = TEMAS_EDUCACAO + ("debate", "fato-eleitoral", "transição")
+TEMAS_LIVRES_DE_CARGO = TEMAS_EDUCACAO + TEMAS_FATO + ("debate", "justiça-eleitoral", "transição")
 _TEMA_VAZIO = {"", "nenhum", "none", "null", "nan", "não", "nao", "n/a"}
 
 # Só pesquisa desses institutos vira alerta (lista fechada, do prompt do time).
@@ -839,8 +869,15 @@ def aplicar_regra_alerta(dados, texto: str = "", titulo: str = "") -> dict:
     # Trava de Fato Eleitoral e Impugnação:
     # (1) Votações rotineiras do Congresso (ex.: escala 6x1) não são fato eleitoral do executivo
     # (2) Vagas administrativas em Tribunais de Contas (TCE) ou STF não mexem com a disputa do executivo
-    # (3) Fato eleitoral precisa ter um candidato nominalmente vinculado
-    if tema in ("fato-eleitoral", "impugnação"):
+    # (3) Fato precisa ter um candidato nominalmente vinculado
+    if tema == "justiça-eleitoral" and cargo and cargo not in CARGOS_EXECUTIVO:
+        # Registro, mandato ou diplomação de quem não é do executivo já não era
+        # alerta quando o tema se chamava impugnação. Contas e multas passam.
+        if re.search(r"\b(?:registro|impugna|cassa|diploma|inelegi|indefer|nova eleicao|novas eleicoes)",
+                     titulo_norm):
+            tema = ""
+
+    if tema in TEMAS_FATO + ("justiça-eleitoral",):
         if re.search(r"\b6\s*[xX]\s*1\b", conteudo_norm) or "jornada de trabalho" in conteudo_norm or "fim da escala" in conteudo_norm:
             tema = ""
         elif any(p in conteudo_norm for p in ("vaga no tce", "vagas no tce", "vaga de conselheiro", "vagas abertas no tce", "conselheiro do tce", "vaga no stf", "vagas no stf")):
@@ -986,7 +1023,12 @@ def chave_alerta(n) -> str:
     if not n.get("alerta_tema"):
         return ""
     cand = _chave_texto(n.get("candidato"))
-    partes = [n.get("alerta_tema"), _uf_relevante(n), _cargo_do_fato(n),
+    tema = n.get("alerta_tema")
+    # Chave com o nome antigo: um fato só, qualquer que seja o assunto escolhido,
+    # e as chaves já gravadas na aba continuam valendo.
+    tema = ("fato-eleitoral" if tema in TEMAS_FATO
+            else "impugnação" if tema == "justiça-eleitoral" else tema)
+    partes = [tema, _uf_relevante(n), _cargo_do_fato(n),
               cand or f"titulo:{_chave_texto(n.get('titulo'))[:60]}"]
     # Pesquisa é identificada pelo instituto: Quaest e Datafolha no mesmo dia são
     # dois fatos. Sem ele, 22% das pesquisas rebaixadas até 24/09 eram de outro
@@ -1013,13 +1055,13 @@ def classificar_com_gemini(titulo, trecho="", uf_dica=""):
         '  "status": "confirmado | pré-candidato | em disputa | renúncia | desistência | pesquisa | cobertura geral | não relacionado | indefinido",\n'
         '  "convencao": true ou false — true SOMENTE se a notícia trata diretamente de uma convenção partidária '
         "(data, realização, resultado ou decisão tomada em convenção). Independente do status da candidatura.\n"
-        '  "tipo": "agenda | pesquisa | aliança | apoio | crítica-educação | proposta-educação | visita-presidencial | impugnação | fato-eleitoral | transição | outro",\n'
+        '  "tipo": "agenda | pesquisa | aliança | apoio | crítica-educação | proposta-educação | visita-presidencial | justiça-eleitoral | justiça-investigações | articulação-política | governo-economia | transição | outro",\n'
         '  "instituto": "Nome do instituto de pesquisa, se a notícia trata de pesquisa de opinião '
         "(ex: Datafolha, Quaest, Ipec, AtlasIntel). null se não for pesquisa ou se o instituto não for citado\",\n"
         '  "abrangencia": "Só quando a notícia trata de pesquisa de opinião: \'nacional\' se a pesquisa ouviu o '
         "Brasil inteiro, 'estadual' se ouviu só um estado. Repare que site regional publica pesquisa nacional "
         "o tempo todo: o que vale é quem foi ouvido, não quem publicou. null se não for pesquisa\",\n"
-        '  "alerta_tema": "pesquisa-executivo | apoio | rompimento | proposta-educação | visita-presidencial | impugnação | fato-eleitoral | transição | nenhum",\n'
+        '  "alerta_tema": "pesquisa-executivo | apoio | rompimento | proposta-educação | visita-presidencial | justiça-eleitoral | justiça-investigações | articulação-política | governo-economia | transição | nenhum",\n'
         '  "confianca": "alto | médio | baixo"\n'
         "}\n\n"
         "Regras de preenchimento:\n"
@@ -1067,13 +1109,22 @@ def classificar_com_gemini(titulo, trecho="", uf_dica=""):
         "palanque com candidato local), tanto o anúncio quanto a cobertura do que "
         "aconteceu. Agenda institucional em Brasília não conta. Prefira este a 'agenda', "
         "que é o compromisso de campanha do próprio candidato daquela disputa\n"
-        "  - tipo='impugnação': pedido de impugnação, indeferimento, cassação ou "
-        "questionamento judicial do registro de uma candidatura, inclusive recurso e "
-        "decisão de TRE ou TSE\n"
-        "  - tipo='fato-eleitoral': acontecimento que não é campanha (acusação, denúncia, "
-        "operação policial, prisão, condenação, morte, afastamento, indefinição pública "
-        "sobre disputar ou não, disputa em torno de um tema local) e que a notícia liga a "
-        "um candidato, pré-candidato, partido ou governo da eleição de 2026\n"
+        "  - tipo='justiça-eleitoral': decisão, processo ou parecer da Justiça Eleitoral ou do "
+        "Ministério Público Eleitoral (TSE, TRE, juiz eleitoral): registro, impugnação, cassação, "
+        "diplomação, inelegibilidade, resultado questionado, contas de campanha, multa eleitoral\n"
+        "  - Os três tipos abaixo são acontecimento que não é campanha e que a notícia liga a um "
+        "candidato, eleito, partido ou governo da eleição de 2026. Escolha pelo assunto:\n"
+        "  - tipo='justiça-investigações': operação policial, inquérito, denúncia, prisão, "
+        "condenação, decisão ou julgamento do STF, do STJ, da Justiça comum, do Ministério Público "
+        "ou de tribunal de contas, fora da Justiça Eleitoral. Indicação para vaga em tribunal é "
+        "'articulação-política'\n"
+        "  - tipo='articulação-política': movimento de partido, bancada, base ou oposição, "
+        "negociação e encontro entre políticos, disputa por presidência de casa legislativa, "
+        "indicação para tribunal, indefinição sobre disputar ou não, declaração ou bate-boca entre "
+        "políticos, doença ou morte de político\n"
+        "  - tipo='governo-economia': medida, proposta ou ato de governo (federal, estadual ou "
+        "municipal), contas públicas, dívida, orçamento, obra, serviço público, estatal, economia "
+        "e projeto em votação\n"
         "  - tipo='transição': transição de governo estadual depois da eleição, em "
         "QUALQUER secretaria ou na equipe de transição como um todo: nome anunciado, "
         "confirmado, convidado ou cotado para uma secretaria, secretário que sai ou que "
@@ -1125,10 +1176,12 @@ def classificar_com_gemini(titulo, trecho="", uf_dica=""):
         "em um estado, anunciada ou já realizada. O que interessa é o presidenciável "
         "pisando no estado e com quem ele aparece; agenda institucional em Brasília, "
         "viagem internacional e entrevista sem deslocamento não contam\n"
-        "- 'impugnação': pedido de impugnação, indeferimento, cassação ou questionamento "
-        "judicial do registro de uma candidatura, em qualquer cargo, inclusive recurso e "
-        "decisão de TRE ou TSE\n"
-        "- 'fato-eleitoral': acontecimento que não é campanha mas mexe com a disputa. "
+        "- 'justiça-eleitoral': decisão, processo ou parecer da Justiça Eleitoral ou do Ministério "
+        "Público Eleitoral (TSE, TRE) sobre quem disputou a eleição de 2026: registro, impugnação, "
+        "cassação, diplomação, inelegibilidade, resultado questionado, contas de campanha, multa\n"
+        "- 'justiça-investigações', 'articulação-política' e 'governo-economia': acontecimento que "
+        "não é campanha mas mexe com a disputa ou com quem saiu dela. Escolha um dos três pelo "
+        "assunto, com as mesmas definições do campo tipo. A régua é a mesma para os três. "
         "Precisa das DUAS coisas ao mesmo tempo:\n"
         "  (1) um fato concreto: acusação, denúncia, operação policial, prisão, condenação, "
         "morte, afastamento, indefinição pública sobre disputar ou não ('fulano ainda não "
@@ -1937,12 +1990,14 @@ def plantao(agora=None):
 
 ROTULO_TEMA = {
     "pesquisa-executivo": "Pesquisa de opinião",
-    "apoio": "Apoio e aliança ao executivo",
+    "apoio": "Apoios e alianças",
     "rompimento": "Rompimento de aliança",
     "educação": "Educação",
-    "visita-presidencial": "Visita de presidenciável no estado",
-    "impugnação": "Impugnação de candidatura",
-    "fato-eleitoral": "Fato político",
+    "visita-presidencial": "Visita presidencial",
+    "articulação-política": "Partidos e articulação política",
+    "governo-economia": "Governo e economia",
+    "justiça-investigações": "Justiça e investigações",
+    "justiça-eleitoral": "Justiça Eleitoral",
     "transição-federal": "Transição de governo · Gov. Federal",
     "transição-subnacional": "Transição de governo · Subnacional",
 }

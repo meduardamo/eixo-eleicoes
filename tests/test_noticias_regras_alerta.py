@@ -1,5 +1,7 @@
 import unittest
-from outros.noticias_eleicoes_scraper import aplicar_regra_alerta
+from outros.noticias_eleicoes_scraper import (ALERTA_TEMAS, ROTULO_TEMA, TEMAS_FATO,
+                                              aplicar_regra_alerta, chave_alerta,
+                                              normalize_tema)
 
 
 class TestRegrasAlertaNoticias(unittest.TestCase):
@@ -62,7 +64,7 @@ class TestRegrasAlertaNoticias(unittest.TestCase):
     def test_fato_eleitoral_pec_6x1_rebaixada(self):
         """Votação parlamentar da PEC 6x1 em Brasília não é fato eleitoral da disputa executiva."""
         dados = {
-            "alerta_tema": "fato-eleitoral",
+            "alerta_tema": "articulação-política",
             "cargo": "senador",
             "candidato": "Cleitinho Azevedo",
             "uf": "MG",
@@ -76,7 +78,7 @@ class TestRegrasAlertaNoticias(unittest.TestCase):
     def test_fato_eleitoral_vagas_tce_rebaixada(self):
         """Vagas burocráticas em Tribunal de Contas do Estado não são fatos eleitorais da eleição."""
         dados = {
-            "alerta_tema": "fato-eleitoral",
+            "alerta_tema": "articulação-política",
             "cargo": "governador",
             "candidato": "Carlos Brandão",
             "uf": "MA",
@@ -90,7 +92,7 @@ class TestRegrasAlertaNoticias(unittest.TestCase):
     def test_fato_eleitoral_sem_candidato_rebaixada(self):
         """Fato eleitoral sem candidato identificado é informe burocrático e não vira alerta."""
         dados = {
-            "alerta_tema": "fato-eleitoral",
+            "alerta_tema": "articulação-política",
             "cargo": None,
             "candidato": None,
             "uf": "SP",
@@ -100,6 +102,26 @@ class TestRegrasAlertaNoticias(unittest.TestCase):
         res = aplicar_regra_alerta(dados, texto=texto, titulo="Auditoria das urnas para o 2º turno")
         self.assertEqual(res["alerta"], "não")
         self.assertEqual(res["alerta_tema"], "")
+
+    def test_justica_eleitoral_contas_de_senador_passa_e_registro_nao(self):
+        base = {"alerta_tema": "justiça-eleitoral", "cargo": "senador",
+                "candidato": "Michelle Bolsonaro", "uf": "DF", "status": "cobertura geral"}
+        r = aplicar_regra_alerta(dict(base), titulo="MPE pede rejeição das contas de Michelle")
+        self.assertEqual(r["alerta_tema"], "justiça-eleitoral")
+        r = aplicar_regra_alerta(dict(base), titulo="MPE pede cassação de suplente eleito em MT")
+        self.assertEqual(r["alerta"], "não")
+
+    def test_mesmo_fato_em_assuntos_diferentes_tem_a_mesma_chave(self):
+        base = {"cargo": "presidente", "candidato": "Lula", "uf": "", "titulo": "x"}
+        chaves = {chave_alerta(dict(base, alerta_tema=t)) for t in TEMAS_FATO}
+        self.assertEqual(chaves, {"fato-eleitoral||presidente|lula"})
+
+    def test_todo_tema_tem_rotulo_no_email(self):
+        for t in ALERTA_TEMAS:
+            if t != "transição":
+                self.assertIn(t, ROTULO_TEMA)
+        self.assertEqual(normalize_tema("fato-eleitoral"), "articulação-política")
+        self.assertEqual(normalize_tema("impugnação"), "justiça-eleitoral")
 
     def test_visita_presidencial_visita_familiar_rebaixada(self):
         """Visita privada ou familiar em Brasília não é comício/visita eleitoral de campanha a estado."""
