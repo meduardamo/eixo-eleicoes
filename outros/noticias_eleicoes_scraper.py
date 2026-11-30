@@ -1687,9 +1687,16 @@ def _garantir_colunas(aba):
 
 # Quantas linhas do topo da aba as varreduras de alerta olham. A inserção é
 # sempre no topo (salvar_no_sheets), então alerta pendente de envio e chave
-# recente estão sempre nas primeiras linhas; a aba inteira já passou de 11 mil e
-# ler tudo a cada rodada é caro à toa.
-LIMITE_VARREDURA = int(os.getenv("NOTICIAS_LIMITE_VARREDURA", "600"))
+# recente estão sempre nas primeiras linhas. Tem de cobrir com folga a maior
+# rodada: com 600, a de 30/11/2026 gravou 1.376 linhas e 65 dos 128 alertas
+# ficaram sem email.
+LIMITE_VARREDURA = int(os.getenv("NOTICIAS_LIMITE_VARREDURA", "5000"))
+
+# Notícia publicada há mais de DIAS_GUARDADOS sai da aba no fim da rodada. Sem
+# isso a planilha chega ao limite de tamanho do Google e para de aceitar
+# gravação (03/10 e 29/11/2026). As de transição já estão na planilha de
+# transição (transicao_sincroniza.py), que não perde o que sai daqui.
+DIAS_GUARDADOS = int(os.getenv("NOTICIAS_DIAS_GUARDADOS", "15"))
 
 
 def _col_letra(headers, coluna):
@@ -2134,6 +2141,53 @@ def enviar_alertas_pendentes(aba):
     print(f"{len(pendentes)} alerta(s) marcado(s) como enviado(s).")
 
 
+def faixas_antigas(datas, corte):
+    """Faixas (primeira, última) de linhas da planilha com data anterior a
+    `corte`, de baixo para cima. `datas` começa na linha 2; data ilegível ou
+    vazia nunca entra."""
+    faixas = []
+    for linha, valor in enumerate(datas, start=2):
+        dt = _data_planilha(valor)
+        if not dt or dt >= corte:
+            continue
+        if faixas and faixas[-1][1] == linha - 1:
+            faixas[-1][1] = linha
+        else:
+            faixas.append([linha, linha])
+    return [tuple(f) for f in reversed(faixas)]
+
+
+def limpar_antigas(aba, agora=None):
+    """Apaga da aba as notícias com mais de DIAS_GUARDADOS dias.
+
+    Freio: se mais da metade da aba fosse embora de uma vez, não apaga nada e
+    avisa no run. Isso só acontece com data corrompida ou depois de muitos dias
+    sem rodada, e nos dois casos alguém precisa olhar antes.
+    """
+    headers = aba.row_values(1)
+    if "data" not in headers:
+        return 0
+    datas = aba.col_values(headers.index("data") + 1)[1:]
+    corte = ((agora or datetime.now(BRT)).replace(hour=0, minute=0, second=0, microsecond=0)
+             - timedelta(days=DIAS_GUARDADOS))
+    faixas = faixas_antigas(datas, corte)
+    total = sum(fim - ini + 1 for ini, fim in faixas)
+    if not total:
+        print(f"Nenhuma notícia com mais de {DIAS_GUARDADOS} dias para apagar.")
+        return 0
+    if total > len(datas) / 2:
+        print(f"::warning::limpeza não feita: {total} de {len(datas)} linhas têm mais de "
+              f"{DIAS_GUARDADOS} dias; conferir a coluna data da aba {SHEET_ABA}")
+        return 0
+    # de baixo para cima, para uma exclusão não mudar o número das linhas da outra
+    aba.spreadsheet.batch_update({"requests": [
+        {"deleteDimension": {"range": {"sheetId": aba.id, "dimension": "ROWS",
+                                       "startIndex": ini - 1, "endIndex": fim}}}
+        for ini, fim in faixas]})
+    print(f"{total} notícias com mais de {DIAS_GUARDADOS} dias apagadas (antes de {corte:%d/%m/%Y}).")
+    return total
+
+
 if __name__ == '__main__':
     print("Carregando títulos já salvos na planilha...")
     titulos_existentes = carregar_titulos_existentes()
@@ -2177,5 +2231,11 @@ if __name__ == '__main__':
         # a raspagem é o produto principal; email é o aviso. Falha aqui não
         # derruba a rodada, e o que não saiu volta na próxima (sem carimbo).
         print(f"Falha ao enviar os alertas por email: {e}")
+
+    # por último, com tudo já gravado e avisado
+    try:
+        limpar_antigas(_sheets_aba())
+    except Exception as e:
+        print(f"::warning::a limpeza das notícias antigas falhou: {e}")
 
     _resumo_uso_tokens("notícias", USO_TOKENS)
