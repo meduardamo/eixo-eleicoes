@@ -553,14 +553,15 @@ _RE_TITULO_STF = re.compile(
 
 
 def tipo_stf(tipo, titulo) -> str:
-    """'outro' com o STF na manchete vira 'stf'; transição para vaga na Corte também.
+    """'outro' e os três assuntos de fato político com o STF na manchete viram 'stf';
+    transição para vaga na Corte também.
 
     Rede para quando o modelo não usa o tipo. O nome do veículo no fim do título
     ("stf noticias") não conta."""
     t = _sem_acento(_titulo_sem_veiculo(titulo)).lower()
     if not _RE_TITULO_STF.search(t):
         return tipo
-    if tipo == "outro":
+    if tipo in ("outro", "justiça-investigações", "articulação-política", "governo-economia"):
         return "stf"
     if tipo == "transição" and re.search(r"\b(?:vaga|indica\w*|cotad[oa]s?|nome)\b", t):
         return "stf"
@@ -623,7 +624,7 @@ def normalize_status(raw) -> str:
 # ou apoio para Senado e Câmara não vira alerta, mesmo sendo notícia relevante.
 ALERTA_TEMAS = ("pesquisa-executivo", "apoio", "rompimento", "educação",
                 "visita-presidencial", "justiça-eleitoral", "justiça-investigações",
-                "articulação-política", "governo-economia", "transição")
+                "articulação-política", "governo-economia", "transição", "stf")
 # O que até 30/11/2026 era um tema só, "fato-eleitoral", e respondia por 59% dos
 # alertas de novembro. A régua de quem vira alerta é a mesma para os três e a
 # chave de deduplicação segue única (chave_alerta): o mesmo fato classificado em
@@ -658,6 +659,7 @@ _TEMA_ALIAS = {
     "impacto eleitoral": "articulação-política",
     "fato com impacto eleitoral": "articulação-política",
     "acontecimento": "articulação-política",
+    "supremo": "stf", "supremo tribunal federal": "stf",
     "transicao": "transição", "transição de governo": "transição",
     "transicao de governo": "transição", "transição-educação": "transição",
     "transição-saúde": "transição", "secretariado": "transição",
@@ -679,7 +681,7 @@ TEMAS_EDUCACAO = ("educação",)
 #
 # Transição entra pela mesma razão: quem está na notícia é o secretário que
 # entra ou sai, e o cargo dele vem como "outro".
-TEMAS_LIVRES_DE_CARGO = TEMAS_EDUCACAO + TEMAS_FATO + ("debate", "justiça-eleitoral", "transição")
+TEMAS_LIVRES_DE_CARGO = TEMAS_EDUCACAO + TEMAS_FATO + ("debate", "justiça-eleitoral", "transição", "stf")
 _TEMA_VAZIO = {"", "nenhum", "none", "null", "nan", "não", "nao", "n/a"}
 
 # Só pesquisa desses institutos vira alerta (lista fechada, do prompt do time).
@@ -887,6 +889,15 @@ def aplicar_regra_alerta(dados, texto: str = "", titulo: str = "") -> dict:
         # TEMAS_LIVRES_DE_CARGO): nesses três o cargo que o modelo devolve é o de
         # quem falou ou de quem está no caso, não o da disputa
         tema = ""
+    if dados.get("tipo") == "stf":
+        # O STF tem seção própria (30/11/2026) e não depende de candidato na
+        # notícia. Antes das travas de fato, que derrubam "vaga no STF".
+        if tema in TEMAS_FATO:
+            tema = "stf"
+        # "Não relacionado" some do painel, e manchete da Corte às vezes não cita
+        # político, partido nem estado.
+        if dados.get("status") == "não relacionado":
+            dados["status"] = "cobertura geral"
     if dados.get("status") == "não relacionado":
         tema = ""
 
@@ -1033,6 +1044,8 @@ def _uf_relevante(n) -> str:
     ali a UF fica.
     """
     uf = str(n.get("uf") or "").strip().upper()
+    if n.get("alerta_tema") == "stf":   # a Corte é nacional; a UF vinha do veículo
+        return ""
     if uf in ("", "NAN", "NONE", "NULL") or _e_transicao_federal(n):
         return ""
     cargo = _cargo_do_fato(n)
@@ -1050,6 +1063,9 @@ def _uf_relevante(n) -> str:
     return uf if str(n.get("abrangencia") or "").strip().lower() == "estadual" else ""
 
 
+CHAVE_STF = "stf|||"
+
+
 def chave_alerta(n) -> str:
     """Identifica o FATO, não a notícia: mesmo tema, UF, cargo e candidato.
 
@@ -1065,6 +1081,10 @@ def chave_alerta(n) -> str:
         return ""
     cand = _chave_texto(n.get("candidato"))
     tema = n.get("alerta_tema")
+    # O nome que o modelo escolhe varia (Fachin, Lula ou o cotado na mesma
+    # notícia), então no STF quem separa os fatos é só a manchete (mesmo_fato).
+    if tema == "stf":
+        return CHAVE_STF
     # Chave com o nome antigo: um fato só, qualquer que seja o assunto escolhido,
     # e as chaves já gravadas na aba continuam valendo.
     tema = ("fato-eleitoral" if tema in TEMAS_FATO
@@ -1102,7 +1122,7 @@ def classificar_com_gemini(titulo, trecho="", uf_dica=""):
         '  "abrangencia": "Só quando a notícia trata de pesquisa de opinião: \'nacional\' se a pesquisa ouviu o '
         "Brasil inteiro, 'estadual' se ouviu só um estado. Repare que site regional publica pesquisa nacional "
         "o tempo todo: o que vale é quem foi ouvido, não quem publicou. null se não for pesquisa\",\n"
-        '  "alerta_tema": "pesquisa-executivo | apoio | rompimento | proposta-educação | visita-presidencial | justiça-eleitoral | justiça-investigações | articulação-política | governo-economia | transição | nenhum",\n'
+        '  "alerta_tema": "pesquisa-executivo | apoio | rompimento | proposta-educação | visita-presidencial | justiça-eleitoral | justiça-investigações | articulação-política | governo-economia | transição | stf | nenhum",\n'
         '  "confianca": "alto | médio | baixo"\n'
         "}\n\n"
         "Regras de preenchimento:\n"
@@ -1119,6 +1139,8 @@ def classificar_com_gemini(titulo, trecho="", uf_dica=""):
         "- status='não relacionado': NÃO cita nenhum político, partido ou estado brasileiro, ou trata de assunto sem "
         "ligação com política brasileira (ex.: notícia de política internacional — Trump, eleições de outro país — "
         "que não menciona nenhum político/partido/estado do Brasil)\n"
+        "- Notícia sobre o STF ou ministro dele nunca é 'não relacionado': na falta de outro, use "
+        "'cobertura geral'\n"
         "- status='indefinido': é sobre candidatura, mas a manchete é ambígua ou falta informação\n"
         "- Notícia de política internacional só NÃO é 'não relacionado' se citar explicitamente um político, "
         "partido ou estado brasileiro (nesse caso, classifique normalmente pelos outros campos)\n"
@@ -1184,9 +1206,7 @@ def classificar_com_gemini(titulo, trecho="", uf_dica=""):
         "declaração ou conduta de ministro, atrito com Congresso ou governo. Prefira 'stf' a "
         "'justiça-investigações', 'articulação-política', 'governo-economia' e 'transição'. uf é "
         "null, salvo se a decisão trata de um estado específico. Se a Corte só é citada de "
-        "passagem, use o tipo do assunto principal. STF não é TSE, TRE nem STJ. O tipo 'stf' não "
-        "existe em alerta_tema: lá a notícia segue a régua de antes, com decisão ou julgamento em "
-        "'justiça-investigações', indicação para a vaga em 'articulação-política' e o resto em 'nenhum'\n"
+        "passagem, use o tipo do assunto principal. STF não é TSE, TRE nem STJ.\n"
         "  - tipo='outro': não se encaixa em nenhum dos anteriores\n"
         "- confianca='alto': candidato, cargo e UF estão todos explícitos no texto\n"
         "- confianca='médio': algum campo foi inferido com boa certeza pelo contexto\n"
@@ -1269,6 +1289,21 @@ def classificar_com_gemini(titulo, trecho="", uf_dica=""):
         "trocar secretários) quando a notícia não nomeia nenhuma das pastas "
         "acompanhadas. Para este tema NÃO vale a regra da dúvida abaixo: sem a pasta dita "
         "na notícia, é 'nenhum'\n"
+        "- 'stf': o STF ou um ministro dele é o centro da notícia e há um FATO NOVO, com ou sem ligação "
+        "com a eleição. Conta:\n"
+        "    · vaga na Corte: indicação, nome escolhido, descartado ou cotado, sabatina e votação no "
+        "Senado, declaração de ministro, de Lula ou da cúpula do Congresso sobre a escolha;\n"
+        "    · julgamento marcado, iniciado, suspenso ou concluído, decisão, liminar ou súmula com "
+        "efeito nacional ou sobre governo, Congresso, estado, município, contas públicas, política "
+        "pública (educação, saúde, meio ambiente, trabalho e outras), eleição, partido ou político;\n"
+        "    · presidência, regras e funcionamento da Corte, conduta de ministro e atrito com Congresso "
+        "ou governo.\n"
+        "  Não conta: coluna, editorial, entrevista de analista, perfil e texto explicativo sem fato "
+        "novo; processo de particular sem repercussão política; palestra, visita, homenagem e aviso "
+        "institucional; quem só comenta ou comemora uma decisão já noticiada; notícia em que o STF é "
+        "citado de passagem. Se a notícia se encaixa em 'stf' e em 'justiça-investigações', "
+        "'articulação-política' ou 'governo-economia', use 'stf'. TSE e TRE são 'justiça-eleitoral'. "
+        "Para este tema também NÃO vale a regra da dúvida abaixo\n"
         "- 'nenhum': todo o resto, inclusive notícia relevante que não se encaixa nos temas acima\n"
         "- Na dúvida entre 'nenhum' e um tema que se encaixa, escolha o tema\n\n"
         "- Responda SOMENTE o objeto JSON, sem texto extra, sem markdown, sem bloco de código\n\n"
@@ -1383,6 +1418,7 @@ def _header_alerta(n) -> str:
         Alerta | EixoGov | Educação | Subnacional | GO
         Alerta | EixoGov | Eleições | Gov. Federal
         Alerta | EixoGov | Transição | Subnacional | PR
+        Alerta | EixoGov | STF
 
     O terceiro campo separa os dois envios que o time faz (eleições e educação).
     O quarto é o escopo: "Gov. Federal" quando o fato é da disputa presidencial,
@@ -1392,6 +1428,8 @@ def _header_alerta(n) -> str:
     tema = n.get("alerta_tema")
     assunto = ("Educação" if tema in TEMAS_EDUCACAO
                else "Transição" if tema == "transição" else "Eleições")
+    if tema == "stf":
+        return "Alerta | EixoGov | STF"
     uf = _uf_relevante(n)
     if uf:
         return f"Alerta | EixoGov | {assunto} | Subnacional | {uf}"
@@ -1558,6 +1596,15 @@ def gerar_texto_alerta(n) -> str:
             "transição 'foca' ou 'prioriza' essas áreas se a notícia não disser, e não "
             "registre o que a notícia NÃO informa (por exemplo, 'sem definir nomes').\n\n")
 
+    if n.get("alerta_tema") == "stf":
+        angulo = (
+            "ÂNGULO OBRIGATÓRIO: este alerta é sobre o STF. Título e primeiro parágrafo dizem o que "
+            "a Corte ou o ministro fez, em que processo ou tema, e em que fase está (marcado, em "
+            "votação, suspenso, concluído, liminar). Decisão de um ministro não é decisão do "
+            "plenário: diga de quem é. Na vaga da Corte, não trate como escolhido quem a notícia dá "
+            "como cotado. Próxima data e placar só se estiverem na notícia. Não relacione com a "
+            "eleição se a notícia não relacionar.\n\n")
+
     prompt = (
         "Você é um analista que produz alertas padronizados para WhatsApp, para uma "
         "consultoria política que acompanha as eleições de 2026.\n"
@@ -1654,6 +1701,22 @@ def _palavras_titulo(titulo) -> frozenset:
                      if len(w) > 2 and w not in _PALAVRAS_VAZIAS)
 
 
+# Palavras que toda manchete do STF tem. Sem tirá-las, "STF marca para 16 de
+# dezembro julgamento sobre big techs" e "STF marca para 11 de dezembro súmula das
+# pautas-bomba" passavam do limiar como se fossem o mesmo fato.
+_PALAVRAS_STF = frozenset(
+    "stf supremo tribunal federal corte plenario ministro ministra ministros julga "
+    "julgar julgamento marca marcado analise analisa analisar decide decisao decisoes "
+    "vai volta pauta dezembro nesta semana hoje pode podem "
+    # nomes que se repetem em fatos diferentes: com eles, a suspensão de emendas de
+    # Flávio Bolsonaro (Dino) sumia dentro do caso do passaporte dele
+    "lula flavio bolsonaro edson fachin alexandre moraes gilmar mendes dino zanin "
+    "toffoli fux mendonca nunes marques carmen lucia".split())
+
+# Como a chave do STF é uma só para qualquer fato, o limiar é mais alto.
+LIMIAR_STF = float(os.getenv("NOTICIAS_LIMIAR_STF", "0.25"))
+
+
 def mesmo_fato(chave: str, palavras: frozenset, anteriores) -> bool:
     """Se a notícia repete um dos alertas `anteriores` (palavras das manchetes)
     que já têm a mesma chave. Pesquisa decide só pela chave, que leva o
@@ -1662,8 +1725,19 @@ def mesmo_fato(chave: str, palavras: frozenset, anteriores) -> bool:
         return False
     if chave.startswith("pesquisa-executivo|"):
         return True
-    return any(len(palavras & a) / max(1, len(palavras | a)) >= LIMIAR_MESMO_FATO
+    limiar = LIMIAR_MESMO_FATO
+    if chave == CHAVE_STF:
+        limiar = max(limiar, LIMIAR_STF)
+        palavras = palavras - _PALAVRAS_STF
+        anteriores = [a - _PALAVRAS_STF for a in anteriores]
+    return any(len(palavras & a) / max(1, len(palavras | a)) >= limiar
                for a in anteriores)
+
+
+def _chaves_vistas(chave, titulo) -> set:
+    """Alerta de outro tema com o STF na manchete também conta como visto no STF."""
+    t = _sem_acento(_titulo_sem_veiculo(titulo)).lower()
+    return {chave, CHAVE_STF} if _RE_TITULO_STF.search(t) else {chave}
 
 
 def carregar_chaves_recentes(aba) -> dict:
@@ -1687,7 +1761,8 @@ def carregar_chaves_recentes(aba) -> dict:
         if r.get("alerta", "").lower() != "sim":
             continue
         if chave and dt and dt >= corte:   # sem data legível, fora da janela
-            recentes.setdefault(chave, []).append(_palavras_titulo(r.get("titulo")))
+            for c in _chaves_vistas(chave, r.get("titulo")):
+                recentes.setdefault(c, []).append(_palavras_titulo(r.get("titulo")))
     return recentes
 
 
@@ -2051,6 +2126,7 @@ ROTULO_TEMA = {
     "governo-economia": "Governo e economia",
     "justiça-investigações": "Justiça e investigações",
     "justiça-eleitoral": "Justiça Eleitoral",
+    "stf": "STF",
     "transição-federal": "Transição de governo · Gov. Federal",
     "transição-subnacional": "Transição de governo · Subnacional",
 }
@@ -2176,7 +2252,8 @@ def _colapsar_por_fato(aba, headers, pendentes):
                           limite=LIMITE_DEDUP):
         enviado = _data_planilha(r.get("alerta_enviado_em", ""))
         if r.get("alerta_chave") and enviado and enviado >= corte:
-            vistos.setdefault(r["alerta_chave"], []).append(_palavras_titulo(r.get("titulo")))
+            for c in _chaves_vistas(r["alerta_chave"], r.get("titulo")):
+                vistos.setdefault(c, []).append(_palavras_titulo(r.get("titulo")))
     envia, rebaixa = [], []
     for r in pendentes:
         chave = r.get("alerta_chave", "")

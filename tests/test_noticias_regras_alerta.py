@@ -1,5 +1,6 @@
 import unittest
-from outros.noticias_eleicoes_scraper import (ALERTA_TEMAS, ROTULO_TEMA, TEMAS_FATO,
+from outros.noticias_eleicoes_scraper import (ALERTA_TEMAS, CHAVE_STF, ROTULO_TEMA, TEMAS_FATO,
+                                              _header_alerta, _palavras_titulo, mesmo_fato,
                                               aplicar_regra_alerta, chave_alerta,
                                               normalize_tema, normalize_tipo, tipo_stf)
 
@@ -174,11 +175,32 @@ class TestRegrasAlertaNoticias(unittest.TestCase):
         self.assertEqual(tipo_stf("outro", "STF estuda reajuste de salário para ministros - Estado de Minas"), "stf")
         self.assertEqual(tipo_stf("outro", "Supremo força 17 municípios a se adequarem à Lei do Piso - Correio"), "stf")
         self.assertEqual(tipo_stf("transição", "Lula deve definir nome para o STF antes de viagem - Repórter"), "stf")
-        self.assertEqual(tipo_stf("articulação-política", "Lula descarta Pacheco para o STF - Folha BV"), "articulação-política")
+        self.assertEqual(tipo_stf("articulação-política", "Lula descarta Pacheco para o STF - Folha BV"), "stf")
+        self.assertEqual(tipo_stf("justiça-eleitoral", "Paes leva parecer de ex-presidente do STF - ICL"), "justiça-eleitoral")
         self.assertEqual(tipo_stf("outro", "Juízes pedem reajuste - stf noticias"), "outro")
         self.assertEqual(tipo_stf("outro", "Presidente do Supremo Tribunal Militar toma posse - G1"), "outro")
-        # o tipo não é tema de alerta
-        self.assertEqual(normalize_tema("stf"), "")
+        self.assertEqual(normalize_tema("Supremo"), "stf")
+
+    def test_alerta_stf(self):
+        """Vaga no STF alerta sem candidato nem UF; a chave separa pela manchete."""
+        d = {"alerta_tema": "articulação-política", "tipo": "stf", "cargo": "outro",
+             "candidato": "", "uf": "AL", "status": "não relacionado"}
+        res = aplicar_regra_alerta(d, texto="Salomão é cotado para a vaga no STF.",
+                                   titulo="Salomão é favorito para a vaga no STF - G1")
+        self.assertEqual((res["alerta"], res["alerta_tema"], res["status"]),
+                         ("sim", "stf", "cobertura geral"))
+        self.assertEqual(chave_alerta(res), CHAVE_STF)
+        self.assertEqual(_header_alerta(res), "Alerta | EixoGov | STF")
+        self.assertIn("stf", ROTULO_TEMA)
+        a = _palavras_titulo("STF marca para 16 de dezembro julgamento sobre big techs - X")
+        b = _palavras_titulo("STF marca para 11 de dezembro análise de súmula sobre pautas-bomba - Y")
+        c = _palavras_titulo("STF julga em dezembro súmula contra pautas-bomba - Z")
+        self.assertFalse(mesmo_fato(CHAVE_STF, b, [a]))
+        self.assertTrue(mesmo_fato(CHAVE_STF, c, [b]))
+        # tipo stf sem tema sugerido pelo modelo continua sem alerta
+        d2 = aplicar_regra_alerta({"alerta_tema": "nenhum", "tipo": "stf", "status": "cobertura geral"},
+                                  titulo="Fachin conhece museu - Unifor")
+        self.assertEqual(d2["alerta"], "não")
 
 
 if __name__ == "__main__":
