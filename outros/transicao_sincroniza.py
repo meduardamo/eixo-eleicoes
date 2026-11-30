@@ -392,15 +392,17 @@ def _chave_manchete(manchete: str) -> str:
 
 
 def _data(texto: str):
+    # A planilha também traz o dia sem zero e com hora ("9/11/2026 0:00").
+    m = re.match(r"\s*(\d{1,2})/(\d{1,2})/(\d{4})", texto or "")
     try:
-        return datetime.strptime((texto or "")[:10], "%d/%m/%Y")
+        return datetime(int(m[3]), int(m[2]), int(m[1])) if m else None
     except ValueError:
         return None
 
 
 def noticias(planilha) -> tuple:
-    """Notícias de transição e a data mais antiga da aba da raspagem (None se
-    a aba estiver vazia)."""
+    """Notícias de transição e as manchetes de todas as linhas da aba da
+    raspagem, de transição ou não."""
     aba = planilha.worksheet("noticias")
     cab = aba.row_values(1)
     quero = ["titulo", "fonte", "data", "link", "link_real", "uf", "tipo",
@@ -415,9 +417,10 @@ def noticias(planilha) -> tuple:
         b = colunas.get(c) or []
         return limpo(b[i][0]) if i < len(b) and b[i] else ""
 
-    datas = [d for d in (_data(v("data", i)) for i in range(total)) if d]
-    vistas, saida = set(), []
+    vistas, saida, todas = set(), [], set()
     for i in range(total):
+        bruto = v("titulo", i)
+        todas.add(_chave_manchete(bruto.rpartition(" - ")[0] or bruto))
         if "transição" not in (v("tipo", i), v("alerta_tema", i)):
             continue
         titulo = v("titulo", i)
@@ -429,33 +432,37 @@ def noticias(planilha) -> tuple:
         vistas.add(chave)
         candidato = v("candidato", i)
         uf = _resolver_uf_noticia(v("uf", i).upper(), manchete, sem_acento(manchete), candidato, v("busca", i))
-        saida.append([v("data", i)[:10], uf, "Gov. Federal" if uf == "BR" else "Subnacional",
+        dia = _data(v("data", i))
+        saida.append([dia.strftime("%d/%m/%Y") if dia else v("data", i)[:10], uf, "Gov. Federal" if uf == "BR" else "Subnacional",
                       candidato, manchete, veiculo, v("link_real", i) or v("link", i)])
 
-    return _por_data(saida), min(datas, default=None)
+    return _por_data(saida), todas
 
 
 def _por_data(linhas: list) -> list:
     return sorted(linhas, key=lambda l: _data(l[0]) or datetime.min, reverse=True)
 
 
-def juntar_com_gravadas(novas: list, gravadas: list, corte) -> list:
+def juntar_com_gravadas(novas: list, gravadas: list, na_raspagem: set) -> list:
     """Mantém as notícias já gravadas na planilha de transição que a raspagem
     não guarda mais.
 
     A aba da raspagem é limpa de tempos em tempos para não travar por tamanho, e
-    a limpeza não pode esvaziar o painel. Fica o que vai até o dia mais
-    antigo da raspagem (tudo, se ela estiver vazia). Depois dele vale só a
-    raspagem, para a notícia reclassificada lá continuar saindo daqui.
+    a limpeza não pode apagar o que já está na planilha de transição. Só sai a
+    notícia que ainda está na raspagem e deixou de ser de transição lá
+    (reclassificada).
     """
     vistas = {_chave_manchete(l[4]) for l in novas}
     saida = list(novas)
     for l in gravadas:
         l = (l + [""] * 7)[:7]
-        d, chave = _data(l[0]), _chave_manchete(l[4])
-        if not d or not chave or chave in vistas or (corte and d > corte):
+        chave = _chave_manchete(l[4])
+        if not chave or chave in vistas or chave in na_raspagem:
             continue
         vistas.add(chave)
+        d = _data(l[0])
+        if d:
+            l[0] = d.strftime("%d/%m/%Y")
         saida.append(l)
     return _por_data(saida)
 
@@ -513,10 +520,10 @@ def main():
     gc = _gc()
     nomes = nomes_da_transicao(gc.open_by_key(_id("SPREADSHEET_ID_MON_EQUIPES")))
     secret = secretariado(gc.open_by_key(_id("SPREADSHEET_ID_MON_SECRETARIOS")))
-    notas, corte = noticias(gc.open_by_key(_id("SPREADSHEET_ID_TSE")))
+    notas, na_raspagem = noticias(gc.open_by_key(_id("SPREADSHEET_ID_TSE")))
     destino = gc.open_by_key(_id("SPREADSHEET_ID_TRANSICAO"))
     da_raspagem = len(notas)
-    notas = juntar_com_gravadas(notas, noticias_gravadas(destino), corte)
+    notas = juntar_com_gravadas(notas, noticias_gravadas(destino), na_raspagem)
     print(f"notícias da raspagem: {da_raspagem}; mantidas da planilha: {len(notas) - da_raspagem}")
     print(f"nomes da transição: {len(nomes)}; secretariado: {len(secret)}; notícias: {len(notas)}")
     if SECO:
