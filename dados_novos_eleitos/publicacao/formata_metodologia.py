@@ -1,6 +1,6 @@
 """Acabamento da aba Metodologia das planilhas da UNFPA (Bahia e Congresso), 25/11/2026, pedido dela: "melhora a ux ui da metodologia
 das sheets da unfpa, so p ser mais legivel". Padrão do Leia-me do manual (Design da planilha): título no alto; seção em linha mesclada,
-caixa alta, negrito azul-marinho sobre #DCE3EE; rótulo em negrito azul-marinho na coluna A e texto em tópicos "·" na B; fio #DADAD4
+caixa alta, negrito azul-marinho sobre #DCE3EE; rótulo em negrito azul-marinho na coluna A e texto em tópicos "•" na B; fio #DADAD4
 entre os itens; alinhamento no meio; sem grade. Só formatação: lê a aba como está (título = A vazia e B "Metodologia"; seção = B vazia).
 Chamado no fim de arruma_planilha_unfpa.py (Bahia) e de produto3/planilha_congresso.py (Congresso).
 Cópias idênticas: ~/Downloads/act/scripts (ACT, planilha_act_metodologia.py) e eixo-eleicoes/dados_novos_eleitos/publicacao (58ª, publicar_metodologia.py).
