@@ -146,8 +146,11 @@ def limpo(texto) -> str:
 def _gc():
     creds_json = os.getenv("GOOGLE_CREDENTIALS_JSON", "")
     info = json.loads(creds_json) if creds_json else json.load(open("credentials.json", encoding="utf-8"))
+    # BackOffHTTPClient repete a chamada quando o Sheets devolve 429 (cota de
+    # leitura por minuto, dividida com os outros robôs da mesma credencial).
     return gspread.authorize(Credentials.from_service_account_info(
-        info, scopes=["https://www.googleapis.com/auth/spreadsheets"]))
+        info, scopes=["https://www.googleapis.com/auth/spreadsheets"]),
+        http_client=gspread.http_client.BackOffHTTPClient)
 
 
 def _id(nome: str) -> str:
