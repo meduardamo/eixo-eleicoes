@@ -62,7 +62,7 @@ for rot, cols in FICHA:
     if len(cols) == 1:
         f = '=' + valor(cols[0])
     else:
-        f = f'={valor(cols[0])}&IF({valor(cols[1])}="";"";"   ·   "&{valor(cols[1])})'
+        f = f'={valor(cols[0])}&IF({valor(cols[1])}="";"";", "&{valor(cols[1])})'
     linhas.append([rot, f] + [''] * (m - 2))
 linhas.append(['Atuação e posições por tema'] + [''] * (m - 1))
 linhas.append(TEMA)
